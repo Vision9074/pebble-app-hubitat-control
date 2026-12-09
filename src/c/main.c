@@ -31,6 +31,12 @@ void app_status_changed(void) {
 }
 
 static void init(void) {
+#if defined(PBL_TOUCH)
+  // Opt in to the system mapping touch onto the MenuLayer and ScrollLayer:
+  // dragging scrolls, a tap opens. Third-party apps are opted out by default.
+  app_touch_navigation_enable(true);
+#endif
+
   comm_init();
   main_menu_push();
   idle_init();

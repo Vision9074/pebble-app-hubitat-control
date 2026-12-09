@@ -13,6 +13,7 @@
         ],
         "displayName": "Hubitat Control",
         "enableMultiJS": true,
+        "manifestVersion": 2,
         "messageKeys": [
             "Req",
             "ReqId",
@@ -50,10 +51,21 @@
             "gabbro",
             "flint"
         ],
+        "usesPermissions": [
+            {
+                "name": "Internet",
+                "parameters": {
+                    "domains": [
+                        "cloud.hubitat.com"
+                    ]
+                }
+            },
+            "LocalNetwork"
+        ],
         "uuid": "7f3b2c94-5d61-4e8a-9c07-1b6e4a2d8f35",
         "watchapp": {
             "watchface": false
         }
     },
-    "version": "1.1.0"
+    "version": "1.2.0"
 }
