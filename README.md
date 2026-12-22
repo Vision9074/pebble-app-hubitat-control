@@ -80,8 +80,15 @@ Every Pebble ever made, including the new ones.
 
    ```
    http://192.168.1.10/apps/api/34/devices?access_token=xxxxxxxx-xxxx-…
-   https://cloud.hubitat.com/api/<hub-id>/apps/34/devices?access_token=xxxxxxxx-xxxx-…
+   https://cloud.aws.hubitat.com/api/<hub-id>/apps/34/devices?access_token=xxxxxxxx-xxxx-…
    ```
+
+   Copy them on a computer if you can. In a phone browser the Maker API page may
+   not copy the whole line, and does not scroll sideways to show you what is
+   missing.
+
+   Older cloud URLs start with `https://cloud.hubitat.com` instead. The app accepts
+   both, but if yours has stopped working, copy the current one from this page.
 
 ### 2. Configure the watch app
 
@@ -160,7 +167,7 @@ All of these live on the app's settings page in the Pebble phone app.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | **Local URL** | — | The `http://` example URL from Maker API, with your hub's IP |
-| **Cloud URL** | — | The `https://cloud.hubitat.com` example URL |
+| **Cloud URL** | — | The cloud example URL, starting `https://cloud.aws.hubitat.com` or `https://cloud.hubitat.com` |
 | **Control Mode** | Local | Which route to start on |
 
 ### Device list
@@ -360,6 +367,8 @@ capped:
 | --- | --- |
 | `Set the local URL` / `Set the cloud URL` | Nothing pasted for the current mode. Check the settings page. |
 | `URL has no access token` | The URL was pasted without its `?access_token=…` part. Copy the whole line from Maker API. |
+| `401 - copy the URL again` | The hub or its cloud refused the saved URL or token. Copy the URL again from Maker API, check that it is complete and ends with the token, and save. |
+| `No connection to cloud` | The phone has no signal, or the Pebble app has not been allowed to reach that address. Approve the request in the Pebble app, then choose Refresh Devices. |
 | `Refusing HTTP to a public address` | A `http://` URL pointing somewhere off your network. Cloud URLs must be `https://`. |
 | `Not on home network` | You are away, and there is no cloud route configured. Turn on **Cloud Access Available** and add a Cloud URL. |
 | `Not home - connect VPN` | You are away with VPN selected — connect the VPN, then choose Refresh Devices. |
