@@ -23,7 +23,7 @@ module.exports = [
         messageKey: "HubLocalUrl",
         defaultValue: "",
         label: "Local URL",
-        description: "The one that starts http:// and contains your hub's IP address. Used on your home network.",
+        description: "The one that starts http:// and contains your hub's IP address. Used on your home network. An IP address works best: a name such as hubitat.lan needs its own approval in the Pebble app.",
         attributes: {
           placeholder: "http://192.168.1.10/apps/api/34/devices?access_token=...",
           maxlength: 200

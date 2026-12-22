@@ -56,6 +56,9 @@ var COOLDOWN_MS = 60000;
 var PROBE_TIMEOUT = 3000;
 var HOME_TTL_MS = 5 * 60 * 1000;
 
+// How long to wait for Pebble to say whether it blocked a request.
+var PERMISSION_TIMEOUT = 1500;
+
 // Replaced by the real figures at handshake.
 var watchInbox = 512;
 var deviceLimit = 48;
@@ -323,6 +326,56 @@ function unreachableText() {
   return currentMode() ? 'No connection to cloud' : 'Hub unreachable - try Cloud';
 }
 
+// ---------------------------------------------------- Pebble permissions ---
+//
+// Pebble refuses a request outright until the user has allowed it, and to the
+// app that looks exactly like a dead network. Without telling the two apart, a
+// pending approval at home was reported as being away from home.
+
+// The permission Pebble checks for a host, by its own rules. They are narrower
+// than isPrivateHost(): "hubitat", "hubitat.lan" and "hubitat.home" are ordinary
+// Internet names to Pebble, each approved separately.
+function permissionFor(host) {
+  if (!host || host.charAt(0) === '[')   // hostOf() does not parse IPv6
+    return null;
+  if (host === 'localhost' || /\.(localhost|local|internal|home\.arpa)$/.test(host))
+    return 'LocalNetwork';
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host) && isPrivateHost(host))
+    return 'LocalNetwork';
+  return 'Internet/' + host;
+}
+
+// Call after a request got no answer. Runs blocked(message) if Pebble stopped
+// it, otherwise(), if it did not or cannot say. Asking uses no radio.
+function ifBlocked(base, blocked, otherwise) {
+  var permission = permissionFor(hostOf(base));
+  if (!permission || !Pebble.permissions || !Pebble.permissions.query) {
+    otherwise();   // older Pebble apps have no permissions to ask about
+    return;
+  }
+
+  var finished = false;
+  function finish(state) {
+    if (finished)
+      return;
+    finished = true;
+    clearTimeout(timer);
+    if (state === 'prompt')
+      blocked('Allow in Pebble app');
+    else if (state === 'denied')
+      blocked('Blocked in Pebble app');
+    else
+      otherwise();
+  }
+
+  var timer = setTimeout(function () { finish(''); }, PERMISSION_TIMEOUT);
+  try {
+    Pebble.permissions.query(permission).then(finish, function () { finish(''); });
+  } catch (e) {
+    finish('');
+  }
+}
+
 // --------------------------------------------------- home network guard ---
 //
 // The access token is a key to every device on the hub, and in Local mode it
@@ -349,6 +402,8 @@ function clearHomeVerdict() {
   homeState = { known: false, home: false, at: 0 };
 }
 
+// done(home, blocked) - blocked is the message to show when Pebble refused the
+// probe. That says nothing about where the phone is, so no verdict is kept.
 function probeHome(done) {
   if (homeVerdictFresh()) {
     done(homeState.home);
@@ -387,8 +442,13 @@ function probeHome(done) {
     settle(false);
   };
 
-  xhr.onerror = function () { settle(false); };
-  xhr.ontimeout = function () { settle(false); };
+  function unanswered() {
+    ifBlocked(ep.base, function (message) { done(false, message); },
+              function () { settle(false); });
+  }
+
+  xhr.onerror = unanswered;
+  xhr.ontimeout = unanswered;
 
   try {
     xhr.open('GET', ep.base + '/devices', true);   // no access_token
@@ -406,9 +466,15 @@ function ensureLocalSafe(proceed, fail) {
     return;
   }
 
-  probeHome(function (home) {
+  probeHome(function (home, blocked) {
     if (home) {
       proceed();
+      return;
+    }
+
+    // Not a reason to move to Cloud: we may well be at home.
+    if (blocked) {
+      fail(blocked, false);
       return;
     }
 
@@ -477,14 +543,17 @@ function rawApi(path, done, fail) {
     done(data);
   };
 
-  xhr.onerror = function () {
-    noteUnreachable();
-    fail(unreachableText(), false);
-  };
+  // A refusal by Pebble is not a dead network, so it must not start a cooldown.
+  function unanswered(message) {
+    ifBlocked(ep.base, function (why) { fail(why, false); }, function () {
+      noteUnreachable();
+      fail(message, false);
+    });
+  }
 
+  xhr.onerror = function () { unanswered(unreachableText()); };
   xhr.ontimeout = function () {
-    noteUnreachable();
-    fail(currentMode() ? 'Cloud timed out' : 'Hub timed out', false);
+    unanswered(currentMode() ? 'Cloud timed out' : 'Hub timed out');
   };
 
   try {
