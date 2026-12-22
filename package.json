@@ -37,6 +37,92 @@
             "QuickLock",
             "HubQuickUnlock"
         ],
+        "plugin": {
+            "definesPermissions": [
+                {
+                    "kind": "read",
+                    "label": "See your Hubitat devices",
+                    "name": "ReadHome"
+                }
+            ],
+            "description": "Read-only status of the user's own Hubitat devices: lights, switches, locks, doors, shades, speakers and sensors. It cannot control anything.",
+            "script": "plugin.js",
+            "sources": [
+                {
+                    "callerPermissions": [
+                        "ReadHome"
+                    ],
+                    "category": "home",
+                    "items": [
+                        "device"
+                    ],
+                    "properties": {
+                        "brightness": [
+                            "numericValue",
+                            "shortText"
+                        ],
+                        "locked": [
+                            "boolean",
+                            "shortText"
+                        ],
+                        "muted": [
+                            "boolean",
+                            "shortText"
+                        ],
+                        "name": [
+                            "shortText"
+                        ],
+                        "on": [
+                            "boolean",
+                            "shortText"
+                        ],
+                        "position": [
+                            "numericValue",
+                            "shortText"
+                        ],
+                        "room": [
+                            "shortText"
+                        ],
+                        "type": [
+                            "shortText"
+                        ],
+                        "volume": [
+                            "numericValue",
+                            "shortText"
+                        ]
+                    },
+                    "suggestedRefreshIntervalSec": 300,
+                    "supportsMultiple": true
+                },
+                {
+                    "callerPermissions": [
+                        "ReadHome"
+                    ],
+                    "category": "home",
+                    "items": [
+                        "sensor"
+                    ],
+                    "properties": {
+                        "kind": [
+                            "shortText"
+                        ],
+                        "name": [
+                            "shortText"
+                        ],
+                        "room": [
+                            "shortText"
+                        ],
+                        "value": [
+                            "numericValue",
+                            "boolean",
+                            "shortText"
+                        ]
+                    },
+                    "suggestedRefreshIntervalSec": 300,
+                    "supportsMultiple": true
+                }
+            ]
+        },
         "projectType": "native",
         "resources": {
             "media": []
@@ -68,5 +154,5 @@
             "watchface": false
         }
     },
-    "version": "1.2.2"
+    "version": "1.3.0"
 }

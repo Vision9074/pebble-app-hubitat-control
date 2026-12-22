@@ -394,12 +394,17 @@ function ifBlocked(base, blocked, otherwise) {
 
 var homeState = { known: false, home: false, at: 0 };
 
+// Shared with plugin.js, which never probes a network itself and so relies on
+// this verdict to know whether the local address is safe to use.
+var HOME_KEY = 'hubitat-home-verdict';
+
 function homeVerdictFresh() {
   return homeState.known && (Date.now() - homeState.at) < HOME_TTL_MS;
 }
 
 function clearHomeVerdict() {
   homeState = { known: false, home: false, at: 0 };
+  localStorage.removeItem(HOME_KEY);
 }
 
 // done(home, blocked) - blocked is the message to show when Pebble refused the
@@ -418,6 +423,8 @@ function probeHome(done) {
 
   function settle(home) {
     homeState = { known: true, home: home, at: Date.now() };
+    localStorage.setItem(HOME_KEY, JSON.stringify(
+        { home: home, at: homeState.at, base: ep.base }));
     done(home);
   }
 
