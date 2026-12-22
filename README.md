@@ -87,6 +87,10 @@ Every Pebble ever made, including the new ones.
    not copy the whole line, and does not scroll sideways to show you what is
    missing.
 
+   Keep the IP address in the local URL. A name such as `hubitat`, `hubitat.lan` or
+   `hubitat.home` works too, but Pebble treats it as an Internet address and asks
+   you to approve it separately.
+
    Older cloud URLs start with `https://cloud.hubitat.com` instead. The app accepts
    both, but if yours has stopped working, copy the current one from this page.
 
@@ -368,7 +372,9 @@ capped:
 | `Set the local URL` / `Set the cloud URL` | Nothing pasted for the current mode. Check the settings page. |
 | `URL has no access token` | The URL was pasted without its `?access_token=…` part. Copy the whole line from Maker API. |
 | `401 - copy the URL again` | The hub or its cloud refused the saved URL or token. Copy the URL again from Maker API, check that it is complete and ends with the token, and save. |
-| `No connection to cloud` | The phone has no signal, or the Pebble app has not been allowed to reach that address. Approve the request in the Pebble app, then choose Refresh Devices. |
+| `Allow in Pebble app` | Pebble is waiting for you to approve network access. Approve it on your phone, then choose Refresh Devices. Nothing you pressed meanwhile is sent. |
+| `Blocked in Pebble app` | You denied this app network access. Change it in the app's permissions in the Pebble app. |
+| `No connection to cloud` | The phone has no signal, or Hubitat's cloud did not answer. |
 | `Refusing HTTP to a public address` | A `http://` URL pointing somewhere off your network. Cloud URLs must be `https://`. |
 | `Not on home network` | You are away, and there is no cloud route configured. Turn on **Cloud Access Available** and add a Cloud URL. |
 | `Not home - connect VPN` | You are away with VPN selected — connect the VPN, then choose Refresh Devices. |
