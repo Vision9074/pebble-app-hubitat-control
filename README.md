@@ -374,7 +374,7 @@ scheduled is the timer that closes the app.
 | --- | --- |
 | Launch | one read of all devices, plus the list and states to the watch |
 | Open a device | one read — skipped if states were refreshed in the last 20 s |
-| Send a command | the command, plus one confirming read once it settles |
+| Send a command | the command, plus one confirming read — up to two more if the hub is slow to record the change |
 | Drag a dimmer | **one** command, not one per step |
 | Idle | nothing |
 | Another app showing your readings | one read of all devices, about every five minutes while it is on screen |
