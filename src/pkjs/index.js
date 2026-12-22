@@ -958,14 +958,33 @@ function loadList(force) {
 }
 
 function refreshOne(id) {
+  readDevice(id, null, 0);
+}
+
+// Reads one device back and shows it on the watch. With `expected` set, a reply
+// that disagrees with what was just pressed is treated as early rather than
+// true, and read again until CONFIRM_DELAYS runs out; then the hub is believed.
+function readDevice(id, expected, step) {
   var known = deviceIndex[id];
   if (!known)
     return;
 
+  var serial = commandSerials[id];
+
   api('/devices/' + id, function (data) {
+    // Pressed again while this was on its way, so it describes the past.
+    if (commandSerials[id] !== serial)
+      return;
+
     var fresh = describe(data);
     if (!fresh)
       return;
+
+    if (expected && !agrees(fresh, expected) && step + 1 < CONFIRM_DELAYS.length) {
+      scheduleConfirmingRead(id, CONFIRM_DELAYS[step + 1], expected, step + 1);
+      return;
+    }
+
     known.value = fresh.value;
     known.level = fresh.level;
     known.detail = fresh.detail;
@@ -1006,10 +1025,43 @@ function commandPath(device, cmd, arg) {
   }
 }
 
+// A device obeys at once but the hub only records it when the device reports
+// back, which has been seen to take over three seconds. A single early read put
+// the old state back on the watch and made a working switch look stuck. These
+// are the gaps between reads: about 1, 3 and 6 seconds after the command.
+var CONFIRM_DELAYS = [1000, 2000, 3000];
+
+// Counts commands per device, so a reply to an earlier read can be recognised.
+var commandSerials = {};
+
+// What the hub should say once it has caught up, or null to believe whatever it
+// says first. Locks and doors are always null: the watch must not go on showing
+// "Locked" on the strength of a button press.
+function expectedAfter(device, cmd, arg) {
+  if (device.kind !== 'S' && device.kind !== 'D' && device.kind !== 'V')
+    return null;
+  if (cmd === 'on') return { value: '1' };
+  if (cmd === 'off') return { value: '0' };
+  if (cmd !== 'level') return null;
+
+  var wanted = Math.max(0, Math.min(100, parseInt(arg, 10) || 0));
+  // A dimmer sent to 0 switches off, and may go on reporting its old level.
+  if (device.kind === 'D')
+    return wanted ? { value: '1', level: wanted } : { value: '0' };
+  return { level: wanted };
+}
+
+function agrees(fresh, expected) {
+  if (expected.value !== undefined && fresh.value !== expected.value)
+    return false;
+  // Some dimmers top out at 99, or round by one.
+  return expected.level === undefined || Math.abs(fresh.level - expected.level) <= 1;
+}
+
 // Locks, doors and shades move for several seconds after they acknowledge, so
 // their confirming read is deliberately late.
 function settleDelay(kind) {
-  return (kind === 'L' || kind === 'O' || kind === 'W') ? 3000 : 1000;
+  return (kind === 'L' || kind === 'O' || kind === 'W') ? 3000 : CONFIRM_DELAYS[0];
 }
 
 // Tapping a light half a dozen times should cost six commands and one read, not
@@ -1017,13 +1069,18 @@ function settleDelay(kind) {
 // to. Nothing is left behind on exit: the JS is torn down with the watch app.
 var pendingReads = {};
 
-function scheduleConfirmingRead(id, delay) {
+function cancelConfirmingRead(id) {
   if (pendingReads[id])
     clearTimeout(pendingReads[id]);
+  delete pendingReads[id];
+}
+
+function scheduleConfirmingRead(id, delay, expected, step) {
+  cancelConfirmingRead(id);
 
   pendingReads[id] = setTimeout(function () {
     delete pendingReads[id];
-    refreshOne(id);
+    readDevice(id, expected, step);
   }, delay);
 }
 
@@ -1040,16 +1097,22 @@ function runCommand(id, cmd, arg) {
     return;
   }
 
+  var serial = commandSerials[id] = (commandSerials[id] || 0) + 1;
+  cancelConfirmingRead(id);
+
   api('/devices/' + id + '/' + path, function () {
+    if (commandSerials[id] !== serial)
+      return;   // a newer press will do its own confirming
     // The command reply is not a reliable snapshot on every hub firmware, so
     // the device is read back once it has had time to settle.
-    scheduleConfirmingRead(id, settleDelay(device.kind));
+    scheduleConfirmingRead(id, settleDelay(device.kind),
+                           expectedAfter(device, cmd, arg), 0);
   }, function (message, reachable) {
     status(STATUS_ERROR, message);
     // With no network the confirming read is just another doomed request; the
     // watch's optimistic value gets corrected by the next successful refresh.
-    if (reachable)
-      scheduleConfirmingRead(id, 500);
+    if (reachable && commandSerials[id] === serial)
+      scheduleConfirmingRead(id, 500, null, 0);
   });
 }
 
