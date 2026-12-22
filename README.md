@@ -14,6 +14,7 @@ are the only things involved.
 - [What you need](#what-you-need)
 - [Setting it up](#setting-it-up)
 - [Using it](#using-it)
+- [Readings on other watchfaces and apps](#readings-on-other-watchfaces-and-apps)
 - [Settings](#settings)
 - [Devices it understands](#devices-it-understands)
 - [Security](#security)
@@ -37,8 +38,10 @@ are the only things involved.
   network is touched. Live states load in behind it.
 - **Careful with your credentials.** The watch never holds your access token, and
   the app refuses to send it to a network that has not proven it is your own.
-- **Careful with your battery.** Nothing polls, nothing runs in the background,
-  and the app closes itself after a minute rather than sitting open on your wrist.
+- **Readings elsewhere.** Watchfaces and apps that support Pebble plugins can show
+  your devices' states, with your permission. They can only look, not control.
+- **Careful with your battery.** The app never polls, and closes itself after a
+  minute rather than sitting open on your wrist.
 
 ---
 
@@ -162,6 +165,33 @@ Readings arriving from your hub do not count as activity: the app closes because
 
 ---
 
+## Readings on other watchfaces and apps
+
+Hubitat Control includes a **Pebble plugin**, so another watchface or app that
+supports plugins can show whether a light is on, a door is locked or how warm a
+room is. It needs Pebble phone app 2.0 or later, and there is nothing extra to
+install.
+
+To try it, install Pebble's **Dashboard (Plugin Demo)** app and open its settings.
+For a tile, choose **home**, then **Hubitat Control: device** or **Hubitat Control:
+sensor**, then the device and the reading you want.
+
+- **It is read-only.** The plugin has no commands, so nothing using it can switch,
+  open or unlock anything.
+- **You approve each app.** Pebble asks before a watchface or app may *See your
+  Hubitat devices*. That covers every device you exposed in Maker API, locks and
+  doors included.
+- **Readings can be about five minutes old.** The app showing them decides when to
+  ask again; the plugin suggests every five minutes.
+- **It works best with Cloud.** The plugin never checks which network you are on.
+  It uses your local address only for five minutes after Hubitat Control itself has
+  confirmed your hub is there. Otherwise it uses Cloud, and without Cloud the
+  reading is unavailable until you open Hubitat Control at home or on your VPN. With
+  **Verify Hub Before Sending Token** off there is no such confirmation, so the
+  plugin always needs Cloud.
+
+---
+
 ## Settings
 
 All of these live on the app's settings page in the Pebble phone app.
@@ -227,7 +257,7 @@ The hub is asked for its device *list* once, and that list is then reused:
   before the network is touched — then read live states and fill them in.
 - **The cache is dropped** when you choose Refresh Devices, save the settings, or
   change hub or token.
-- **States are never cached.** They are read fresh every launch.
+- **The app never shows cached states.** They are read fresh every launch.
 
 A device added in Hubitat after the list was cached will not appear until you
 choose **Refresh Devices**. That is the design, not a bug.
@@ -322,7 +352,10 @@ none:
 - **The settings page shows your token**, because it holds the URL you pasted.
   Anyone with your unlocked phone can read it.
 - **The cached device list** on your phone holds device names, which describe your
-  home. No credentials, but not nothing.
+  home. If another app shows your readings, the latest states are kept there too.
+  No credentials, but not nothing.
+- **An app you allow to see your devices could pass on what it reads.** Allow only
+  ones you trust. You can withdraw it in the Pebble app.
 
 The watch itself never holds your token, never makes a network request, and
 remembers only which mode you last chose.
@@ -331,7 +364,7 @@ remembers only which mode you last chose.
 
 ## Battery
 
-The app is entirely event-driven. **Nothing polls, and nothing runs in the
+The app is entirely event-driven. **It never polls, and does not run in the
 background on either device** — no sensor subscriptions, no periodic refresh, no
 checking in with the hub — and the phone-side code shuts down with the watch app,
 so a closed app costs nothing at all. Sitting on an open menu, the only thing
@@ -344,6 +377,11 @@ scheduled is the timer that closes the app.
 | Send a command | the command, plus one confirming read once it settles |
 | Drag a dimmer | **one** command, not one per step |
 | Idle | nothing |
+| Another app showing your readings | one read of all devices, about every five minutes while it is on screen |
+
+That last row applies only if you choose a Hubitat reading in another watchface or
+app. Readings asked for within 30 seconds share one request, and after three
+failures in a row the plugin stops trying for 15 minutes.
 
 It also does not stay open — see [It closes itself](#it-closes-itself). That is
 the single biggest saving available to a watch app, because an app left running
@@ -385,6 +423,12 @@ capped:
 | `Local only` on the Connection row | No usable Cloud URL, or **Cloud Access Available** is off. |
 | `Cloud access is turned off` | You tried to switch to Cloud with that setting off. |
 
+**Another app shows an error instead of a reading.** `PERMISSION_DENIED` means
+Pebble is blocking either that app from seeing your devices, or Hubitat Control from
+the network. `AUTH_REQUIRED` means the URLs are missing here or the hub refused the
+token. `PLUGIN_UNAVAILABLE` means the hub could not be reached, or you have no Cloud
+URL and have not opened Hubitat Control at home in the last five minutes.
+
 **The app closed on its own.** That is the inactivity timeout, not a crash — a
 minute with no button pressed and it returns you to your watchface. See
 [It closes itself](#it-closes-itself).
@@ -418,6 +462,7 @@ src/c/
 src/pkjs/
   index.js            Maker API client, device classification, cache, safeguards
   config.js           settings page
+plugin.js             read-only readings for other watchfaces and apps
 ```
 
 **Commands are semantic.** The watch only ever sends `on`, `off`, `level` or
