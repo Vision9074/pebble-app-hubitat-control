@@ -2,7 +2,7 @@
 // the watch only ever sends an operation code and reads back a device table.
 //
 // Local mode talks straight to the hub on the LAN; Cloud mode goes through
-// cloud.hubitat.com. Both use the same Maker API access token, so the settings
+// Hubitat's cloud relay. Both use the same Maker API access token, so the settings
 // page just takes the two example URLs the Maker API app prints.
 
 var Clay = require('@rebble/clay');
@@ -462,7 +462,9 @@ function rawApi(path, done, fail) {
   xhr.onload = function () {
     noteReachable();
     if (xhr.status < 200 || xhr.status >= 300) {
-      fail('Hub returned ' + xhr.status, true);
+      // The usual cause is an out-of-date URL, and only the user can fix that.
+      fail(xhr.status === 401 ? '401 - copy the URL again'
+                              : 'Hub returned ' + xhr.status, true);
       return;
     }
     var data;

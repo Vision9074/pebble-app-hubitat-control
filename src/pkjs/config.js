@@ -34,9 +34,9 @@ module.exports = [
         messageKey: "HubCloudUrl",
         defaultValue: "",
         label: "Cloud URL",
-        description: "The one that starts https://cloud.hubitat.com. Used when you are away from home.",
+        description: "The cloud link from Maker API, copied exactly as shown there. Used when you are away from home.",
         attributes: {
-          placeholder: "https://cloud.hubitat.com/api/.../apps/34/devices?access_token=...",
+          placeholder: "https://cloud.aws.hubitat.com/api/.../apps/34/devices?access_token=...",
           maxlength: 240
         }
       },
