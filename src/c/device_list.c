@@ -4,7 +4,7 @@
 #include "device_window.h"
 #include "devices.h"
 #include "idle.h"
-#include "theme.h"
+#include "look.h"
 
 static Window *s_window;
 static MenuLayer *s_menu;
@@ -18,11 +18,19 @@ static uint16_t get_num_rows(MenuLayer *menu, uint16_t section, void *context) {
   return is_empty() ? 1 : devices_count();
 }
 
+// The Time 2 sets menus in larger type, which 44 px crowds; four of these fill
+// its screen, and make better targets for a finger.
+#if defined(PBL_PLATFORM_EMERY)
+#define ROW_HEIGHT 57
+#else
+#define ROW_HEIGHT 44
+#endif
+
 static int16_t get_cell_height(MenuLayer *menu, MenuIndex *index, void *context) {
   return PBL_IF_ROUND_ELSE(
       menu_layer_is_index_selected(menu, index) ? MENU_CELL_ROUND_FOCUSED_TALL_CELL_HEIGHT
                                                 : MENU_CELL_ROUND_UNFOCUSED_TALL_CELL_HEIGHT,
-      44);
+      ROW_HEIGHT);
 }
 
 static void draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *index,
@@ -66,30 +74,7 @@ static void select_long_click(MenuLayer *menu, MenuIndex *index, void *context) 
   if (!d)
     return;
 
-  if (!device_is_controllable(d)) {
-    comm_request_device(d->id);
-    return;
-  }
-
-  // Unlocking a door or opening a garage is the one thing here with a physical
-  // consequence, and a long press is easy to make by accident. Unless the user
-  // has opted in, send them to the device instead of acting - the press still
-  // does something useful, just nothing irreversible.
-  if ((d->kind == KindLock || d->kind == KindDoor) &&
-      !comm_quick_lock_allowed()) {
-    device_window_push(d->id);
-    return;
-  }
-
-  if (d->kind == KindButton) {
-    comm_send_command(d->id, "push", 0);
-  } else {
-    const bool on = device_is_on(d);
-    comm_send_command(d->id, on ? "off" : "on", 0);
-    d->value = on ? device_off_value(d) : device_on_value(d);
-  }
-
-  vibes_short_pulse();
+  device_quick_action(d);
   layer_mark_dirty(menu_layer_get_layer(menu));
 }
 
@@ -107,8 +92,8 @@ static void window_load(Window *window) {
     .selection_changed = selection_changed
   });
   menu_layer_set_click_config_onto_window(s_menu, window);
-  menu_layer_set_normal_colors(s_menu, THEME_MENU_BG, THEME_MENU_FG);
-  menu_layer_set_highlight_colors(s_menu, THEME_MENU_SEL_BG, THEME_MENU_SEL_FG);
+  menu_layer_set_normal_colors(s_menu, look_page(), look_text());
+  menu_layer_set_highlight_colors(s_menu, look_accent(), look_on_accent());
 #if defined(PBL_ROUND)
   menu_layer_set_center_focused(s_menu, true);
 #endif
@@ -127,7 +112,7 @@ static void window_appear(Window *window) {
 void device_list_push(void) {
   if (!s_window) {
     s_window = window_create();
-    window_set_background_color(s_window, THEME_MENU_BG);
+    window_set_background_color(s_window, look_page());
     window_set_window_handlers(s_window, (WindowHandlers){
       .load = window_load,
       .appear = window_appear,

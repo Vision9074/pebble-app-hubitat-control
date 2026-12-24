@@ -4,6 +4,8 @@
 
 #include "app.h"
 #include "devices.h"
+#include "idle.h"
+#include "tiles.h"
 
 // Watch -> phone operations, sent in MESSAGE_KEY_Req.
 #define OP_HELLO 0
@@ -21,6 +23,8 @@
 #define MSG_STATUS 3
 #define MSG_LIST_BEGIN 4
 #define MSG_LIST_END 5
+#define MSG_HOME 6
+#define MSG_HOLD 7
 
 // Status codes carried in MESSAGE_KEY_Num alongside MSG_STATUS.
 #define STATUS_IDLE 0
@@ -323,6 +327,14 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
     case MSG_LIST_END:
       set_status(LinkReady, "Ready");
       app_devices_reloaded();
+      break;
+
+    case MSG_HOME:
+      tiles_configure(payload);
+      break;
+
+    case MSG_HOLD:
+      idle_hold(num);
       break;
 
     case MSG_STATE_CHUNK:

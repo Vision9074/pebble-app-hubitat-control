@@ -1,9 +1,13 @@
 #include "device_window.h"
 
+#include <string.h>
+
 #include "comm.h"
 #include "devices.h"
 #include "idle.h"
+#include "look.h"
 #include "theme.h"
+#include "touch.h"
 
 // Held up/down moves the level in steps this far apart.
 #define REPEAT_MS 130
@@ -39,11 +43,44 @@ static Device *current(void) {
   return device_by_id(s_device_id);
 }
 
+// ----------------------------------------------------------- quick action ---
+
+void device_quick_action(Device *d) {
+  if (d->kind == KindSensor) {
+    comm_request_device(d->id);
+    return;
+  }
+
+  // Unlocking a door or opening a garage is the one thing here with a physical
+  // consequence, and a brushed sleeve is enough to press a tile. Unless the user
+  // has opted in, send them to the device instead of acting - the press still
+  // does something useful, just nothing irreversible.
+  const bool guarded = (d->kind == KindLock || d->kind == KindDoor) &&
+                       !comm_quick_lock_allowed();
+  // Without a reading there is no telling which way to switch it either.
+  const bool unknown = d->kind != KindButton && d->value == ValUnknown;
+  if (guarded || unknown) {
+    device_window_push(d->id);
+    return;
+  }
+
+  if (d->kind == KindButton) {
+    comm_send_command(d->id, "push", 0);
+  } else {
+    const bool on = device_is_on(d);
+    comm_send_command(d->id, on ? "off" : "on", 0);
+    d->value = on ? device_off_value(d) : device_on_value(d);
+  }
+
+  vibes_short_pulse();
+}
+
 // ------------------------------------------------------------------ level ---
 
 static void send_level(void *data) {
   s_send_timer = NULL;
   s_level_dirty = false;
+  devices_hold(0);
 
   Device *d = current();
   if (d)
@@ -52,6 +89,7 @@ static void send_level(void *data) {
 
 static void schedule_level_send(void) {
   s_level_dirty = true;
+  devices_hold(s_device_id);
   if (s_send_timer)
     app_timer_reschedule(s_send_timer, SEND_DELAY_MS);
   else
@@ -81,14 +119,21 @@ static void adjust_level(Device *d, int delta) {
 // ----------------------------------------------------------------- clicks ---
 
 static void set_switched(Device *d, bool on) {
+  // A level still waiting to go would arrive after this and undo it: giving a
+  // dimmer a level switches it on.
+  if (s_level_dirty) {
+    app_timer_cancel(s_send_timer);
+    s_send_timer = NULL;
+    s_level_dirty = false;
+    devices_hold(0);
+  }
+
   comm_send_command(d->id, on ? "on" : "off", 0);
   d->value = on ? device_on_value(d) : device_off_value(d);
   layer_mark_dirty(s_layer);
 }
 
-static void select_click(ClickRecognizerRef recognizer, void *context) {
-  idle_poke();
-
+static void act(void) {
   Device *d = current();
   if (!d)
     return;
@@ -107,30 +152,31 @@ static void select_click(ClickRecognizerRef recognizer, void *context) {
   set_switched(d, !device_is_on(d));
 }
 
-static void up_click(ClickRecognizerRef recognizer, void *context) {
-  idle_poke();
-
+// dir is 1 for up and -1 for down.
+static void nudge(int dir) {
   Device *d = current();
   if (!d)
     return;
 
   if (device_has_level(d))
-    adjust_level(d, comm_step());
+    adjust_level(d, dir * comm_step());
   else if (device_is_controllable(d) && d->kind != KindButton)
-    set_switched(d, true);
+    set_switched(d, dir > 0);
+}
+
+static void select_click(ClickRecognizerRef recognizer, void *context) {
+  idle_poke();
+  act();
+}
+
+static void up_click(ClickRecognizerRef recognizer, void *context) {
+  idle_poke();
+  nudge(1);
 }
 
 static void down_click(ClickRecognizerRef recognizer, void *context) {
   idle_poke();
-
-  Device *d = current();
-  if (!d)
-    return;
-
-  if (device_has_level(d))
-    adjust_level(d, -comm_step());
-  else if (device_is_controllable(d) && d->kind != KindButton)
-    set_switched(d, false);
+  nudge(-1);
 }
 
 static void click_config(void *context) {
@@ -141,155 +187,289 @@ static void click_config(void *context) {
 
 // ------------------------------------------------------------------- draw ---
 
-// On a round screen the hint column has to follow the glass in from the edge,
-// and by more on a larger circle - at the height of the up and down marks a
-// 260 px display has already curved ~13 px further in than a 180 px one.
-static int hint_column_x(GRect bounds) {
-  return PBL_IF_ROUND_ELSE(bounds.size.w - bounds.size.w / 12 - 6,
-                           bounds.size.w - 11);
+// The parts of the screen, shared by drawing and by touch. A touch watch gets
+// buttons to press; the others get marks beside the physical ones.
+typedef struct {
+  GRect head;
+  GRect body;
+  GRect minus;
+  GRect main;
+  GRect plus;
+} Plan;
+
+static Plan plan_screen(GRect b, const Device *d) {
+  Plan p = {.minus = GRectZero, .main = GRectZero, .plus = GRectZero};
+
+#if defined(PBL_ROUND)
+  p.head = GRect(0, 0, b.size.w, b.size.h * 3 / 10);
+  const int side = b.size.w / 8;
+  int foot = b.size.h / 8;
+#else
+  p.head = GRect(0, 0, b.size.w, look_bar_height(b));
+  const int side = 10;
+  int foot = 6;
+#endif
+
+#if defined(PBL_TOUCH)
+  const int h = 48;
+  const int y = PBL_IF_ROUND_ELSE(b.size.h * 63 / 100, b.size.h - h - 8);
+  foot = b.size.h - y;
+  if (device_has_level(d)) {
+    p.minus = GRect(side, y, h, h);
+    p.plus = GRect(b.size.w - side - h, y, h, h);
+    p.main = GRect(side + h + 6, y, b.size.w - 2 * (side + h + 6), h);
+  } else {
+    const int inset = PBL_IF_ROUND_ELSE(b.size.w / 4, side);
+    p.main = GRect(inset, y, b.size.w - 2 * inset, h);
+  }
+  const int right = side;
+#else
+  const int right = PBL_IF_ROUND_ELSE(side, 22);   // clear of the marks
+#endif
+
+  p.body = GRect(side, p.head.size.h, b.size.w - side - right,
+                 b.size.h - p.head.size.h - foot);
+  return p;
 }
 
-static void draw_hints(GContext *ctx, GRect bounds, const Device *d) {
-  const int x = hint_column_x(bounds);
-  const bool levelled = device_has_level(d);
-  const bool switchable = device_is_controllable(d) && d->kind != KindButton;
+static void draw_text(GContext *ctx, const char *text, GFont font, GRect box) {
+  graphics_draw_text(ctx, text, font, box, GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentCenter, NULL);
+}
 
-  graphics_context_set_fill_color(ctx, THEME_ACCENT);
+#if defined(PBL_TOUCH)
+static const char *action_text(const Device *d) {
+  switch (d->kind) {
+    case KindSensor: return "Refresh";
+    case KindButton: return "Press";
+    case KindLock: return device_is_on(d) ? "Unlock" : "Lock";
+    case KindDoor:
+    case KindShade: return device_is_on(d) ? "Close" : "Open";
+    default: return device_is_on(d) ? "Turn off" : "Turn on";
+  }
+}
 
-  if (levelled || switchable) {
-    gpath_move_to(s_tri_up, GPoint(x, bounds.size.h * 28 / 100));
+static void draw_button(GContext *ctx, GRect r, GColor fill) {
+  graphics_context_set_fill_color(ctx, fill);
+  graphics_fill_rect(ctx, r, 8, GCornersAll);
+}
+
+static void draw_controls(GContext *ctx, const Plan *p, const Device *d) {
+  draw_button(ctx, p->main, look_accent());
+  graphics_context_set_text_color(ctx, look_on_accent());
+  draw_text(ctx, action_text(d), fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+            GRect(p->main.origin.x, p->main.origin.y + p->main.size.h / 2 - 18,
+                  p->main.size.w, 30));
+
+  if (!device_has_level(d))
+    return;
+
+  draw_button(ctx, p->minus, look_accent());
+  draw_button(ctx, p->plus, look_accent());
+  graphics_context_set_fill_color(ctx, look_on_accent());
+  const GPoint m = grect_center_point(&p->minus);
+  const GPoint n = grect_center_point(&p->plus);
+  graphics_fill_rect(ctx, GRect(m.x - 9, m.y - 2, 18, 4), 0, GCornerNone);
+  graphics_fill_rect(ctx, GRect(n.x - 9, n.y - 2, 18, 4), 0, GCornerNone);
+  graphics_fill_rect(ctx, GRect(n.x - 2, n.y - 9, 4, 18), 0, GCornerNone);
+}
+#else
+// On a round screen the marks have to follow the glass in from the edge, and by
+// more on a larger circle.
+static void draw_controls(GContext *ctx, GRect bounds, const Device *d) {
+  const int x = PBL_IF_ROUND_ELSE(bounds.size.w - bounds.size.w / 12 - 6,
+                                  bounds.size.w - 11);
+
+  graphics_context_set_fill_color(ctx, look_accent());
+  if (device_is_controllable(d) && d->kind != KindButton) {
+    gpath_move_to(s_tri_up, GPoint(x, bounds.size.h * 34 / 100));
     gpath_draw_filled(ctx, s_tri_up);
     gpath_move_to(s_tri_down, GPoint(x, bounds.size.h * 72 / 100));
     gpath_draw_filled(ctx, s_tri_down);
   }
-
-  graphics_fill_circle(ctx, GPoint(x, bounds.size.h / 2), 4);
+  graphics_fill_circle(ctx, GPoint(x, bounds.size.h * 53 / 100), 4);
 }
+#endif
 
 // Hubitat keeps a dimmer's level when it is switched off, so the bar still has
 // a length to show. Draining its colour keeps the headline word and the bar
 // telling the same story.
 static void draw_level_bar(GContext *ctx, GRect frame, int level, bool on) {
-  graphics_context_set_stroke_color(ctx, THEME_DIM);
-  graphics_draw_round_rect(ctx, frame, 3);
-
-  if (level <= 0)
-    return;
+  graphics_context_set_stroke_color(ctx, look_text());
+  graphics_draw_rect(ctx, frame);
 
 #if !defined(PBL_COLOR)
   // Black and white has no dimmed tone to fall back on, so an off device gets
-  // a hollow bar instead. The percentage underneath still reports the level.
+  // a hollow bar instead. The caption underneath still reports the level.
   if (!on)
     return;
 #endif
 
-  GRect fill = grect_inset(frame, GEdgeInsets(2));
+  GRect fill = grect_inset(frame, GEdgeInsets(1));
   fill.size.w = fill.size.w * level / 100;
-  if (fill.size.w < 2)
-    fill.size.w = 2;
+  graphics_context_set_fill_color(ctx, on ? look_accent() : look_dim());
+  graphics_fill_rect(ctx, fill, 0, GCornerNone);
+}
 
-  graphics_context_set_fill_color(ctx, on ? THEME_ON : THEME_OFF);
-  graphics_fill_rect(ctx, fill, 2, GCornersAll);
+static void draw_head(GContext *ctx, GRect bounds, GRect head, const char *name) {
+#if defined(PBL_ROUND)
+  const bool large = theme_tier(bounds) == ScreenLarge;
+  GFont font = fonts_get_system_font(large ? FONT_KEY_GOTHIC_24_BOLD
+                                           : FONT_KEY_GOTHIC_18_BOLD);
+  graphics_context_set_fill_color(ctx, look()->dots);
+  graphics_fill_rect(ctx, head, 0, GCornerNone);
+  graphics_context_set_text_color(ctx, look()->dots_ink);
+
+  // Two lines only fit where the circle has opened out enough, near the foot of
+  // the cap; one line sits lower still.
+  const int w = bounds.size.w * 11 / 20;
+  const int line = large ? 24 : 18;
+  const GSize size = graphics_text_layout_get_content_size(
+      name, font, GRect(0, 0, w, line * 2 + 2),
+      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter);
+  draw_text(ctx, name, font, GRect((bounds.size.w - w) / 2,
+                                   head.size.h - size.h - line / 3 - 1, w, size.h + 4));
+#else
+  look_draw_bar(ctx, bounds, name);
+#endif
 }
 
 static void update_proc(Layer *layer, GContext *ctx) {
   const GRect bounds = layer_get_bounds(layer);
-  const ScreenTier tier = theme_tier(bounds);
+  const bool small = theme_tier(bounds) == ScreenSmall;
 
-  graphics_context_set_fill_color(ctx, THEME_BACKGROUND);
+  graphics_context_set_fill_color(ctx, look_page());
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
 
   const Device *d = current();
   if (!d) {
-    graphics_context_set_text_color(ctx, THEME_DIM);
-    graphics_draw_text(ctx, "Device gone",
-                       fonts_get_system_font(FONT_KEY_GOTHIC_18),
-                       grect_inset(bounds, GEdgeInsets(bounds.size.h / 3, 8)),
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
-                       NULL);
+    graphics_context_set_text_color(ctx, look_text());
+    draw_text(ctx, "Device gone", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+              GRect(0, bounds.size.h / 2 - 18, bounds.size.w, 30));
     return;
   }
 
-  draw_hints(ctx, bounds, d);
+  const Plan p = plan_screen(bounds, d);
+  draw_head(ctx, bounds, p.head, d->name);
 
-  // Insets scale with the screen so the round platforms stay inside the glass:
-  // fixed values tuned for chalk leave content off the edge of a 260 px circle.
-  const GRect content = grect_inset(bounds, GEdgeInsets(
-      PBL_IF_ROUND_ELSE(bounds.size.h / 8, 8),   // top
-      PBL_IF_ROUND_ELSE(bounds.size.w / 7, 20),  // right, clear of the hints
-      PBL_IF_ROUND_ELSE(bounds.size.h / 10, 6),  // bottom
-      PBL_IF_ROUND_ELSE(bounds.size.w / 7, 6))); // left
-
-  // The name and the footer sit where a circle is narrowest, so on round they
-  // get pulled in further than the value and the bar, which sit mid-screen.
-  const GRect narrow = grect_inset(content, GEdgeInsets(
-      0, PBL_IF_ROUND_ELSE(bounds.size.w / 12, 0),
-      0, PBL_IF_ROUND_ELSE(bounds.size.w / 12, 0)));
-
-  GFont name_font = fonts_get_system_font(
-      tier == ScreenLarge ? FONT_KEY_GOTHIC_28_BOLD :
-      tier == ScreenMedium ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_18_BOLD);
-  GFont value_font = fonts_get_system_font(
-      tier == ScreenLarge ? FONT_KEY_BITHAM_30_BLACK :
-      tier == ScreenMedium ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_GOTHIC_24_BOLD);
-  GFont small_font = fonts_get_system_font(
-      tier == ScreenSmall ? FONT_KEY_GOTHIC_14 : FONT_KEY_GOTHIC_18);
-
-  const int name_line = tier == ScreenLarge ? 30 : tier == ScreenMedium ? 25 : 20;
-  const int value_line = tier == ScreenLarge ? 36 : tier == ScreenMedium ? 32 : 27;
-  const int small_line = tier == ScreenSmall ? 18 : 22;
-
-  int y = content.origin.y;
-
-  graphics_context_set_text_color(ctx, THEME_TEXT);
-  graphics_draw_text(ctx, d->name, name_font,
-                     GRect(narrow.origin.x, y, narrow.size.w, name_line * 2),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
-                     NULL);
-  y += name_line * 2 + 2;
-
+  // A lit dimmer's headline is its level; everything else has a word for it.
   char value[16];
-  device_value_text(d, value, sizeof(value));
-  graphics_context_set_text_color(ctx, device_is_on(d) ? THEME_ON : THEME_OFF);
-  graphics_draw_text(ctx, value, value_font,
-                     GRect(content.origin.x, y, content.size.w, value_line),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
-                     NULL);
-  y += value_line + 6;
+  device_tile_text(d, value, sizeof(value));
 
-  if (device_has_level(d)) {
-    const int level = (d->level == LEVEL_NONE) ? 0 : d->level;
-    const int bar_h = tier == ScreenSmall ? 11 : 14;
+  // A thermostat's or meter's reading can be a long word, so it gets less type.
+  const bool large_type = strlen(value) <= 8;
+  GFont value_font = fonts_get_system_font(
+      !large_type ? FONT_KEY_GOTHIC_24_BOLD :
+      small ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_BITHAM_30_BLACK);
+  GFont caption_font = fonts_get_system_font(small ? FONT_KEY_GOTHIC_14_BOLD
+                                                   : FONT_KEY_GOTHIC_18_BOLD);
+  const int value_h = small ? 28 : 32;
+  const int caption_h = small ? 14 : 18;
+  const int bar_h = small ? 11 : 14;
 
-    draw_level_bar(ctx, GRect(content.origin.x, y, content.size.w, bar_h),
-                   level, device_is_on(d));
-    y += bar_h + 2;
+  const bool levelled = device_has_level(d) && d->level != LEVEL_NONE;
+  char caption[24];
+  if (levelled && !(device_is_on(d) && d->kind != KindShade))
+    snprintf(caption, sizeof(caption), "%s at %d%%", device_kind_name(d), d->level);
+  else
+    snprintf(caption, sizeof(caption), "%s", device_kind_name(d));
 
-    char pct[8];
-    snprintf(pct, sizeof(pct), "%d%%", level);
-    graphics_context_set_text_color(ctx, THEME_TEXT);
-    graphics_draw_text(ctx, pct, small_font,
-                       GRect(content.origin.x, y, content.size.w, small_line),
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
-                       NULL);
-    y += small_line;
+  // Shared out evenly, so a tall screen does not leave everything at the top.
+  const int used = value_h + caption_h + (levelled ? bar_h : 0);
+  int gap = (p.body.size.h - used) / (levelled ? 4 : 3);
+  if (gap < 2)
+    gap = 2;
+
+  int y = p.body.origin.y + gap;
+  graphics_context_set_text_color(ctx, look_text());
+  draw_text(ctx, value, value_font,
+            GRect(p.body.origin.x, y - value_h / 5, p.body.size.w, value_h + 8));
+  y += value_h + gap;
+
+  if (levelled) {
+    draw_level_bar(ctx, GRect(p.body.origin.x, y, p.body.size.w, bar_h),
+                   d->level, device_is_on(d));
+    y += bar_h + gap;
   }
 
-  // A sensor's reading is already the headline; anything else names its type so
-  // the button mapping is not a guess. It sits on the bottom edge, but only
-  // where there is still room for it: a round 180 px screen showing a level bar
-  // has none, and the bar has already said "dimmer" more plainly than a word.
-  const int footer_y = content.origin.y + content.size.h - small_line;
-  if (footer_y >= y + 2) {
-    const char *footer = d->kind == KindSensor ? "Select refreshes"
-                                               : device_kind_name(d);
-    graphics_context_set_text_color(ctx, THEME_DIM);
-    graphics_draw_text(ctx, footer, small_font,
-                       GRect(narrow.origin.x, footer_y, narrow.size.w, small_line),
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter,
-                       NULL);
+  graphics_context_set_text_color(ctx, look_dim());
+  draw_text(ctx, caption, caption_font,
+            GRect(p.body.origin.x, y - caption_h / 4, p.body.size.w, caption_h + 5));
+
+#if defined(PBL_TOUCH)
+  draw_controls(ctx, &p, d);
+#else
+  draw_controls(ctx, bounds, d);
+#endif
+}
+
+// ------------------------------------------------------------------ touch ---
+
+#if defined(PBL_TOUCH)
+#define REPEAT_DELAY_MS 400
+#define SWIPE_MIN 36
+
+static AppTimer *s_repeat_timer;
+static int s_repeat_dir;
+static GPoint s_touch_start;
+
+static void stop_repeat(void) {
+  s_repeat_dir = 0;
+  if (s_repeat_timer) {
+    app_timer_cancel(s_repeat_timer);
+    s_repeat_timer = NULL;
   }
 }
+
+static void repeat(void *data) {
+  s_repeat_timer = NULL;
+  idle_poke();
+  nudge(s_repeat_dir);
+  s_repeat_timer = app_timer_register(REPEAT_MS, repeat, NULL);
+}
+
+static void touch_handler(const TouchEvent *event, void *context) {
+  const Device *d = current();
+  if (!d || !s_layer)
+    return;
+
+  const Plan p = plan_screen(layer_get_bounds(s_layer), d);
+  const GPoint at = GPoint(event->x, event->y);
+
+  switch (event->type) {
+    case TouchEvent_Touchdown:
+      idle_poke();
+      stop_repeat();
+      s_touch_start = at;
+      // Level buttons answer at once and keep going while held.
+      if (grect_contains_point(&p.minus, &at))
+        s_repeat_dir = -1;
+      else if (grect_contains_point(&p.plus, &at))
+        s_repeat_dir = 1;
+      if (s_repeat_dir) {
+        nudge(s_repeat_dir);
+        s_repeat_timer = app_timer_register(REPEAT_DELAY_MS, repeat, NULL);
+      }
+      break;
+
+    case TouchEvent_Liftoff: {
+      const bool was_level = s_repeat_dir != 0;
+      stop_repeat();
+      if (was_level)
+        break;
+      if (at.x - s_touch_start.x >= SWIPE_MIN)
+        window_stack_pop(true);   // swipe right is Back everywhere on the watch
+      else if (grect_contains_point(&p.main, &s_touch_start) &&
+               grect_contains_point(&p.main, &at))
+        act();
+      break;
+    }
+
+    default:
+      break;
+  }
+}
+#endif
 
 // ----------------------------------------------------------------- window ---
 
@@ -304,13 +484,25 @@ static void window_load(Window *window) {
   layer_set_update_proc(s_layer, update_proc);
   layer_add_child(root, s_layer);
 
-  idle_poke();
-
   // The launch refresh usually landed moments ago, so re-reading this device
   // over the phone's radio would buy nothing. Only bother once it is stale.
   const int age = devices_state_age();
   if (age < 0 || age > STATE_FRESH_SECONDS)
     comm_request_device(s_device_id);
+}
+
+static void window_appear(Window *window) {
+  idle_poke();
+#if defined(PBL_TOUCH)
+  touch_begin(touch_handler);
+#endif
+}
+
+static void window_disappear(Window *window) {
+#if defined(PBL_TOUCH)
+  stop_repeat();
+  touch_end(touch_handler);
+#endif
 }
 
 static void window_unload(Window *window) {
@@ -339,14 +531,19 @@ void device_window_push(int32_t device_id) {
 
   if (!s_window) {
     s_window = window_create();
-    window_set_background_color(s_window, THEME_BACKGROUND);
     window_set_click_config_provider(s_window, click_config);
     window_set_window_handlers(s_window, (WindowHandlers){
       .load = window_load,
+      .appear = window_appear,
+      .disappear = window_disappear,
       .unload = window_unload
     });
+#if defined(PBL_TOUCH)
+    window_set_touch_bridge_disabled(s_window, true);
+#endif
   }
 
+  window_set_background_color(s_window, look_page());
   window_stack_push(s_window, true);
 }
 

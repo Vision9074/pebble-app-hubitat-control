@@ -70,6 +70,11 @@ Device *device_by_id(int32_t id);
 void devices_parse_list_chunk(int start_index, const char *payload);
 void devices_parse_state_chunk(const char *payload);
 
+// While a level is being changed by hand, readings for that device are ignored:
+// one asked for a moment ago would put the old level back, and the watch would
+// then send that as the new one. 0 lets everything through again.
+void devices_hold(int32_t id);
+
 // Seconds since the table last took a set of readings, or -1 if it never has.
 // Lets a caller skip a re-read the launch refresh already covered.
 int devices_state_age(void);
@@ -85,6 +90,8 @@ bool device_is_on(const Device *d);
 
 // One-line summary for a menu row, e.g. "On - 75%" or "Locked".
 void device_status_text(const Device *d, char *out, size_t len);
+// The same for a tile, which has room for one word or number, e.g. "75%".
+void device_tile_text(const Device *d, char *out, size_t len);
 // The big word on the control screen, e.g. "ON", "LOCKED".
 void device_value_text(const Device *d, char *out, size_t len);
 const char *device_kind_name(const Device *d);

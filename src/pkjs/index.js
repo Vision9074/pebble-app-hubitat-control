@@ -7,11 +7,13 @@
 
 var Clay = require('@rebble/clay');
 var clayConfig = require('./config');
+var look = require('./look');
+var settingsPage = require('./settings-page');
 
 // Clay's own handler would push every setting - including two long URLs - at
 // the watch, which will not fit a small inbox. Only what the watch needs is
 // sent, from the webviewclosed handler below.
-var clay = new Clay(clayConfig, null, { autoHandleEvents: false });
+var clay = new Clay(clayConfig, settingsPage, { autoHandleEvents: false });
 
 // Watch -> phone operations.
 var OP_HELLO = 0;
@@ -29,6 +31,8 @@ var MSG_STATE_CHUNK = 2;
 var MSG_STATUS = 3;
 var MSG_LIST_BEGIN = 4;
 var MSG_LIST_END = 5;
+var MSG_HOME = 6;
+var MSG_HOLD = 7;
 
 var STATUS_IDLE = 0;
 var STATUS_LOADING = 1;
@@ -41,6 +45,10 @@ var FS = '\x1f';
 
 var CACHE_KEY = 'hubitat-device-list';
 var MODE_KEY = 'hubitat-mode';
+// Names for the tile pickers. Unlike the list above this outlives a refresh, so
+// the settings page still has them when the hub is out of reach.
+var PICKER_KEY = 'hubitat-picker';
+var TILE_COUNT = 16;
 
 var NAME_MAX = 25;
 var DETAIL_MAX = 13;
@@ -67,6 +75,14 @@ var deviceList = [];
 var deviceIndex = {};
 var listBusy = false;
 var lastListAt = 0;
+var listWaiters = [];
+
+// While the settings page is open the watch app must not time out, because this
+// code stops with it. Backing out of the page tells nobody, so the hold runs out
+// by itself; an open page keeps renewing it.
+var HOLD_SECONDS = 600;
+var HOLD_RENEW_MS = 2 * 60 * 1000;
+var heldAt = 0;
 
 // --------------------------------------------------------------- settings ---
 
@@ -107,6 +123,17 @@ function sortMode() {
 function boolSetting(name, fallback) {
   var v = settings()[name];
   return v === undefined ? fallback : !!v;
+}
+
+// Device ids for the sixteen tiles, 0 where a tile is empty.
+function tileIds() {
+  var s = settings();
+  var ids = [];
+  for (var i = 1; i <= TILE_COUNT; i++) {
+    var id = parseInt(s['HubTile' + i], 10);
+    ids.push(id > 0 ? id : 0);
+  }
+  return ids;
 }
 
 // Cloud is only a real option if the user has it and gave us a usable URL.
@@ -276,6 +303,23 @@ function status(code, text) {
     // Whether the list's hold-to-toggle may act on locks and doors.
     QuickLock: quickLockAllowed() ? 1 : 0
   });
+}
+
+// The home screen in one string: the theme, then the tile ids in order with 0
+// for an empty space. Pages with nothing on them are left out.
+function homePayload() {
+  var ids = tileIds();
+  var kept = [];
+  for (var i = 0; i < ids.length; i += 4) {
+    var page = ids.slice(i, i + 4);
+    if (page.some(function (id) { return id > 0; }))
+      kept = kept.concat(page);
+  }
+  return look.encode(settings()) + '|' + kept.join(',');
+}
+
+function sendHome() {
+  send({ Msg: MSG_HOME, Payload: homePayload() });
 }
 
 // Leaves room for the dictionary headers around the payload string.
@@ -755,7 +799,31 @@ function buildList(data) {
     list.push(device);
   }
 
-  return sortDevices(list).slice(0, deviceLimit);
+  sortDevices(list);
+  savePicker(list);
+  return fitToWatch(list);
+}
+
+function savePicker(list) {
+  try {
+    localStorage.setItem(PICKER_KEY, JSON.stringify(list.map(function (d) {
+      return { id: d.id, name: d.name };
+    })));
+  } catch (e) { /* the pickers keep the names they had */ }
+}
+
+// A watch holds only so many devices. Ones with a tile are kept first, so a
+// large home cannot push a chosen tile off the end of the alphabet.
+function fitToWatch(list) {
+  if (list.length <= deviceLimit)
+    return list;
+
+  var tiles = tileIds();
+  var spare = deviceLimit;
+  list.forEach(function (d) { if (tiles.indexOf(d.id) >= 0) spare--; });
+  return list.filter(function (d) {
+    return tiles.indexOf(d.id) >= 0 || spare-- > 0;
+  });
 }
 
 function reindex(list) {
@@ -784,7 +852,7 @@ function readCache() {
       hit.list[i].level = -1;
       hit.list[i].detail = '';
     }
-    return hit.list.slice(0, deviceLimit);
+    return fitToWatch(hit.list);
   } catch (e) {
     return null;
   }
@@ -900,7 +968,18 @@ function loadStates() {
   });
 }
 
-function loadList(force) {
+// Tells whoever asked for the list how it went: null, or what the problem was.
+function listSettled(problem) {
+  listBusy = false;
+  var waiting = listWaiters;
+  listWaiters = [];
+  waiting.forEach(function (done) { done(problem); });
+}
+
+// done is optional, and only for a forced read.
+function loadList(force, done) {
+  if (done)
+    listWaiters.push(done);
   if (listBusy)
     return;
 
@@ -921,6 +1000,10 @@ function loadList(force) {
 
   var cached = force ? null : readCache();
   if (cached) {
+    // A list saved by a version without tiles has never been offered to the
+    // settings page.
+    if (!localStorage.getItem(PICKER_KEY))
+      savePicker(cached);
     reindex(cached);
     sendList(cached);
     status(STATUS_LOADING, 'Reading states...');
@@ -932,10 +1015,9 @@ function loadList(force) {
   status(STATUS_LOADING, 'Reading hub...');
 
   api('/devices/all', function (data) {
-    listBusy = false;
-
     if (Object.prototype.toString.call(data) !== '[object Array]') {
       status(STATUS_ERROR, 'Unexpected hub reply');
+      listSettled('Unexpected hub reply');
       return;
     }
 
@@ -944,6 +1026,7 @@ function loadList(force) {
       send({ Msg: MSG_LIST_BEGIN, Num: 0 });
       send({ Msg: MSG_LIST_END, Num: 0 });
       status(STATUS_ERROR, 'No devices exposed');
+      listSettled('No devices exposed');
       return;
     }
 
@@ -951,9 +1034,10 @@ function loadList(force) {
     writeCache(list);
     sendList(list);
     status(STATUS_IDLE, 'Ready');
+    listSettled(null);
   }, function (message) {
-    listBusy = false;
     status(STATUS_ERROR, message);
+    listSettled(message);
   });
 }
 
@@ -1135,6 +1219,7 @@ Pebble.addEventListener('appmessage', function (e) {
         watchInbox = p.ReqArg;
       if (p.ReqId > 0)
         deviceLimit = p.ReqId;
+      sendHome();
       break;
 
     case OP_LIST:
@@ -1179,17 +1264,92 @@ Pebble.addEventListener('appmessage', function (e) {
   }
 });
 
+// What the settings page needs to know that Clay cannot tell it.
+function pageData() {
+  var devices = [];
+  try {
+    devices = JSON.parse(localStorage.getItem(PICKER_KEY)) || [];
+  } catch (e) { /* none read yet */ }
+
+  var count = devices.length;
+  var known = {};
+  devices = devices.map(function (d) {
+    known[d.id] = true;
+    return { label: d.name, value: String(d.id) };
+  });
+  devices.sort(function (a, b) {
+    return a.label.toLowerCase() < b.label.toLowerCase() ? -1 : 1;
+  });
+
+  // A tile whose device has gone still needs an entry, or saving the page for
+  // some other reason would quietly clear it.
+  tileIds().forEach(function (id) {
+    if (id && !known[id]) {
+      known[id] = true;
+      devices.push({ label: 'Device ' + id + ' (not found)', value: String(id) });
+    }
+  });
+
+  var watch = Pebble.getActiveWatchInfo ? Pebble.getActiveWatchInfo() : null;
+  return {
+    devices: devices,
+    count: count,   // without the ones not found; 0 before the first read
+    bw: !!watch && /^(aplite|diorite|flint)$/.test(watch.platform)
+  };
+}
+
+// Clay stores only what was on the page. Colours are missing from it on a
+// black-and-white watch, and are kept.
+function keepHiddenSettings(before) {
+  var after = settings();
+  var changed = false;
+  Object.keys(before).forEach(function (key) {
+    if (after[key] === undefined && /^Hub(Tile\d|Col_|Auto_)/.test(key)) {
+      after[key] = before[key];
+      changed = true;
+    }
+  });
+  if (changed)
+    localStorage.setItem('clay-settings', JSON.stringify(after));
+}
+
+function holdWatch(seconds) {
+  heldAt = seconds ? Date.now() : 0;
+  send({ Msg: MSG_HOLD, Num: seconds });
+}
+
 Pebble.addEventListener('showConfiguration', function () {
+  holdWatch(HOLD_SECONDS);
+  clay.meta.userData = pageData();
   Pebble.openURL(clay.generateUrl());
 });
 
+// The open settings page asking for something. It never touches the hub itself:
+// this goes the same guarded way as Refresh Devices on the watch.
+Pebble.addEventListener('configmessage', function (e) {
+  if (Date.now() - heldAt > HOLD_RENEW_MS)
+    holdWatch(HOLD_SECONDS);
+
+  if (!e.data || e.data.type !== 'devices') {
+    e.respond({ open: true });
+    return;
+  }
+  loadList(true, function (problem) {
+    e.respond(problem ? { error: problem } : pageData());
+  });
+});
+
 Pebble.addEventListener('webviewclosed', function (e) {
+  holdWatch(0);
   if (!e || !e.response)
     return;
 
   // getSettings writes clay-settings itself; nothing is sent to the watch here
   // because the two hub URLs would not fit its inbox.
+  var before = settings();
   clay.getSettings(e.response, false);
+  keepHiddenSettings(before);
+  sendHome();
 
   // The settings page is the authority on mode again, until the watch's own
   // Connection row overrides it.

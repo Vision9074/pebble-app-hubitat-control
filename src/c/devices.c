@@ -168,6 +168,12 @@ void devices_parse_list_chunk(int start_index, const char *payload) {
     s_states_at = time(NULL);
 }
 
+static int32_t s_held_id;
+
+void devices_hold(int32_t id) {
+  s_held_id = id;
+}
+
 void devices_parse_state_chunk(const char *payload) {
   if (!s_devices || !payload)
     return;
@@ -197,7 +203,7 @@ void devices_parse_state_chunk(const char *payload) {
 
     // An unknown id is a device dropped since the list was cached; skip it
     // rather than resizing the table behind the menu's back.
-    if (d) {
+    if (d && d->id != s_held_id) {
       d->value = value;
       d->level = level;
       memcpy(d->detail, detail, sizeof(detail));
@@ -264,6 +270,31 @@ void device_value_text(const Device *d, char *out, size_t len) {
   snprintf(out, len, "%s", text);
 }
 
+// Capitalised words read badly in small type, so only the first letter stays.
+static void soften(char *text) {
+  for (size_t i = 1; text[0] && text[i]; i++)
+    if (text[i] >= 'A' && text[i] <= 'Z')
+      text[i] = (char)(text[i] - 'A' + 'a');
+}
+
+void device_tile_text(const Device *d, char *out, size_t len) {
+  if (d->kind == KindSensor) {
+    snprintf(out, len, "%s", d->detail[0] ? d->detail : "--");
+    return;
+  }
+  if (d->kind == KindButton) {
+    snprintf(out, len, "Press");
+    return;
+  }
+  if ((d->kind == KindDimmer || d->kind == KindVolume) && d->value == ValOn &&
+      d->level != LEVEL_NONE) {
+    snprintf(out, len, "%d%%", (int)d->level);
+    return;
+  }
+  device_value_text(d, out, len);
+  soften(out);
+}
+
 void device_status_text(const Device *d, char *out, size_t len) {
   if (d->kind == KindSensor) {
     snprintf(out, len, "%s", d->detail[0] ? d->detail : "--");
@@ -278,10 +309,7 @@ void device_status_text(const Device *d, char *out, size_t len) {
   char value[12];
   device_value_text(d, value, sizeof(value));
 
-  // Capitalised words read badly in a subtitle, so only the first letter stays.
-  for (size_t i = 1; value[i]; i++)
-    if (value[i] >= 'A' && value[i] <= 'Z')
-      value[i] = (char)(value[i] - 'A' + 'a');
+  soften(value);
 
   if (device_has_level(d) && d->level != LEVEL_NONE)
     snprintf(out, len, "%s - %d%%", value, (int)d->level);

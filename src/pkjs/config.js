@@ -2,6 +2,79 @@
 // app prints verbatim - base URL, app id and access token are read out of them,
 // so nothing has to be assembled by hand. See NOTICE.
 
+var look = require('./look');
+
+var STATE_LABELS = {
+  on: "Light or switch on",
+  speaker: "Speaker on",
+  open: "Open or unlocked",
+  off: "Off, closed or locked",
+  sensor: "Sensor reading"
+};
+
+var PART_LABELS = {
+  gap: "Space between tiles",
+  pick: "Highlighted tile outline",
+  dots: "Page dots marker",
+  circle: "Icon circle"
+};
+
+function colour(theme, part, label, value, group) {
+  return {
+    type: "color",
+    messageKey: look.colourKey(theme, part),
+    group: group,
+    label: label,
+    defaultValue: value
+  };
+}
+
+// Every colour a theme has, its automatic-text switch, and a way back.
+function themeItems(theme, name) {
+  var base = look.DEFAULTS[theme];
+  var items = [];
+  look.STATES.forEach(function (state) {
+    items.push(colour(theme, state, STATE_LABELS[state], base[state], theme));
+    items.push(colour(theme, state + 'Text', STATE_LABELS[state] + ": text",
+                      look.readable(base[state]), theme + 'text'));
+  });
+  Object.keys(PART_LABELS).forEach(function (part) {
+    if (base[part])
+      items.push(colour(theme, part, PART_LABELS[part], base[part], theme));
+  });
+  items.push({
+    type: "toggle",
+    messageKey: look.autoKey(theme),
+    group: theme,
+    defaultValue: true,
+    label: "Automatic Text Color",
+    description: "Black or white, whichever reads best. Turn off to choose each one."
+  });
+  items.push({
+    type: "button",
+    id: 'reset_' + theme,
+    group: theme,
+    defaultValue: "Reset " + name + " Colors"
+  });
+  return items;
+}
+
+function tileItems() {
+  var items = [];
+  for (var i = 0; i < 16; i++) {
+    items.push({
+      type: "select",
+      messageKey: 'HubTile' + (i + 1),
+      group: 'tile',
+      defaultValue: "",
+      label: "Page " + (Math.floor(i / 4) + 1) + ", " +
+             ["top left", "top right", "bottom left", "bottom right"][i % 4],
+      options: [{ label: "Empty", value: "" }]
+    });
+  }
+  return items;
+}
+
 module.exports = [
   {
     type: "heading",
@@ -58,6 +131,60 @@ module.exports = [
     items: [
       {
         type: "heading",
+        defaultValue: "Tiles"
+      },
+      {
+        type: "text",
+        group: 'tilehelp',
+        defaultValue: "Choose up to 16 devices for the watch's home screen, four to a page. Pages left empty are not shown. Every device is still under All Devices on the watch."
+      },
+      {
+        type: "text",
+        group: 'notiles',
+        defaultValue: "Your devices will be listed here once the app has read them. If you have just pasted your hub URLs, choose Save Settings, then open this page again."
+      },
+      {
+        type: "button",
+        id: 'refresh',
+        primary: false,
+        defaultValue: "Refresh Devices"
+      },
+      {
+        type: "text",
+        id: 'refreshnote',
+        defaultValue: "Added a device in Hubitat? Select it in the Maker API app on your hub, then refresh. Your choices on this page are kept."
+      }
+    ].concat(tileItems())
+  },
+  {
+    type: "section",
+    items: [
+      {
+        type: "heading",
+        defaultValue: "Theme And Colors"
+      },
+      {
+        type: "select",
+        messageKey: "HubTheme",
+        defaultValue: "hub",
+        label: "Theme",
+        options: [
+          { label: "Hubitat", value: "hub" },
+          { label: "Generic", value: "gen" }
+        ]
+      },
+      {
+        type: "text",
+        group: 'bwnote',
+        defaultValue: "This watch shows black and white only. Hubitat makes a device that is on black; Generic makes it white. Colors can be chosen when a color watch is connected."
+      }
+    ].concat(themeItems('hub', 'Hubitat'), themeItems('gen', 'Generic'))
+  },
+  {
+    type: "section",
+    items: [
+      {
+        type: "heading",
         defaultValue: "Away From Home"
       },
       {
@@ -96,14 +223,14 @@ module.exports = [
       },
       {
         type: "text",
-        defaultValue: "Holding the select button on the device list toggles a device without opening it. Locks, garage doors and door controls are left out of that shortcut, so unlocking or opening always means choosing the device first."
+        defaultValue: "Pressing a tile, or holding the select button on the device list, switches a device without opening it. Locks, garage doors and door controls are left out: they open their own screen first, so unlocking or opening is always a second, deliberate press."
       },
       {
         type: "toggle",
         messageKey: "HubQuickUnlock",
         defaultValue: false,
-        label: "Allow Locks And Doors In Shortcut",
-        description: "WARNING: turning this on means one long press on a list row can unlock your front door or open your garage, with nothing else to confirm it. A press you did not intend has the same effect as one you did. Leave this off unless you have a specific reason and accept that risk."
+        label: "Allow Locks And Doors In One Press",
+        description: "WARNING: turning this on means one touch or press on a tile, or one long press on a list row, can unlock your front door or open your garage, with nothing else to confirm it. A press you did not intend has the same effect as one you did. Leave this off unless you have a specific reason and accept that risk."
       }
     ]
   },
@@ -149,12 +276,17 @@ module.exports = [
     ]
   },
   {
+    type: "text",
+    id: 'closednote',
+    defaultValue: "<strong>Hubitat Control has closed on the watch, so nothing can be saved.</strong> Open it on the watch again and keep this page open. This message goes away when you can save."
+  },
+  {
     type: "submit",
     defaultValue: "Save Settings"
   },
   {
     type: "text",
-    defaultValue: "The device list is fetched once and kept until you choose Refresh Devices on the watch, change these settings, or restart the watch. Current states are read fresh every time the app opens."
+    defaultValue: "The device list is fetched once and kept until you choose Refresh Devices here or on the watch, change these settings, or restart the watch. Current states are read fresh every time the app opens."
   },
   {
     type: "text",

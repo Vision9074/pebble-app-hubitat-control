@@ -12,3 +12,8 @@ void idle_deinit(void);
 // Deliberately NOT called when the phone sends data: the app should close
 // because the user stopped using it, not stay open because the hub is chatty.
 void idle_poke(void);
+
+// Keeps the app open for up to this many seconds instead, or ends that with 0.
+// The phone asks for it while its settings page is open: the page can reach the
+// phone's half of this app, and save, only while the watch's half is running.
+void idle_hold(int seconds);

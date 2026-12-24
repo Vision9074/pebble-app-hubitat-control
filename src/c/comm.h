@@ -36,8 +36,8 @@ int comm_mode(void);
 // so the Connection row can decline to offer it.
 bool comm_cloud_available(void);
 
-// True only if the user has deliberately opted in to unlocking doors from the
-// list's hold-to-toggle shortcut. Off unless the phone says otherwise.
+// True only if the user has deliberately opted in to unlocking doors with one
+// press of a tile, or the list's hold-to-toggle shortcut. Off unless the phone says otherwise.
 bool comm_quick_lock_allowed(void);
 
 LinkState comm_link_state(void);

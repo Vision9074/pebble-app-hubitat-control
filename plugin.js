@@ -134,6 +134,14 @@ async function fetchDevices(settings) {
   return devices;
 }
 
+/** A plain switch may be a fan or a coffee maker, so it counts only if something says light. */
+function isLight(type, caps, name) {
+  if (type !== 'light' && type !== 'switch') return false;
+  if (caps.light || caps.bulb || caps.colorcontrol || caps.colortemperature) return true;
+  if (/light|lamp|bulb/i.test(name)) return true;
+  return type === 'light' && !caps.fancontrol;
+}
+
 /** One Maker API device, cut down to what the sources use. */
 function normalise(raw) {
   if (!raw || raw.id === undefined || raw.id === null) return null;
@@ -156,9 +164,11 @@ function normalise(raw) {
   else if (caps.audiovolume || (caps.musicplayer && attrs.volume != null)) type = 'speaker';
   else if (caps.switchlevel) type = 'light';
   else if (caps['switch']) type = 'switch';
+  var name = String(raw.label || raw.name || 'Device ' + raw.id).trim();
   return {
     id: String(raw.id),
-    name: String(raw.label || raw.name || 'Device ' + raw.id).trim(),
+    name: name,
+    light: isLight(type, caps, name),
     room: raw.room ? String(raw.room) : null,
     type: type,
     attrs: attrs
@@ -249,7 +259,24 @@ function sensorInstances(d) {
   return out;
 }
 
+/** Several lights as one reading, e.g. "3 on". Lights that report nothing are not counted. */
+function lightSummary(id, name, lights) {
+  var known = lights.filter(function (d) { return d.attrs['switch'] === 'on' || d.attrs['switch'] === 'off'; });
+  var on = known.filter(function (d) { return d.attrs['switch'] === 'on'; }).length;
+  var p = { name: text(name) };
+  if (known.length) p.on = flag(on > 0, on + ' on', 'All off');
+  return { instanceId: id, properties: p };
+}
+
+function roomInstances(lights) {
+  var rooms = {};
+  lights.forEach(function (d) { if (d.room) (rooms[d.room] = rooms[d.room] || []).push(d); });
+  return Object.keys(rooms).sort().map(function (room) { return lightSummary(room, room, rooms[room]); });
+}
+
 // ---------------------------------------------------------------- sources
+
+var ITEMS = ['device', 'sensor', 'home_lights', 'room_lights'];
 
 function byName(a, b) {
   var x = a.name.toLowerCase();
@@ -258,14 +285,17 @@ function byName(a, b) {
 }
 
 Pebble.registerSourceHandler(async function (request, respond) {
-  if (request.category !== 'home' || (request.item !== 'device' && request.item !== 'sensor')) {
+  if (request.category !== 'home' || ITEMS.indexOf(request.item) < 0) {
     respond.error('INVALID_REQUEST', 'No such source.');
     return;
   }
   try {
     var devices = (await fetchDevices(load(SETTINGS_KEY))).slice().sort(byName);
     var instances = [];
-    devices.forEach(function (d) {
+    var lights = devices.filter(function (d) { return d.light; });
+    if (request.item === 'home_lights') instances = [lightSummary('home', 'Lights', lights)];
+    else if (request.item === 'room_lights') instances = roomInstances(lights);
+    else devices.forEach(function (d) {
       if (request.item === 'sensor') instances = instances.concat(sensorInstances(d));
       else if (d.type) instances.push(deviceInstance(d));
     });

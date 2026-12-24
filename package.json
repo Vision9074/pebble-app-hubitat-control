@@ -120,6 +120,46 @@
                     },
                     "suggestedRefreshIntervalSec": 300,
                     "supportsMultiple": true
+                },
+                {
+                    "callerPermissions": [
+                        "ReadHome"
+                    ],
+                    "category": "home",
+                    "items": [
+                        "room_lights"
+                    ],
+                    "properties": {
+                        "name": [
+                            "shortText"
+                        ],
+                        "on": [
+                            "boolean",
+                            "shortText"
+                        ]
+                    },
+                    "suggestedRefreshIntervalSec": 300,
+                    "supportsMultiple": true
+                },
+                {
+                    "callerPermissions": [
+                        "ReadHome"
+                    ],
+                    "category": "home",
+                    "items": [
+                        "home_lights"
+                    ],
+                    "properties": {
+                        "name": [
+                            "shortText"
+                        ],
+                        "on": [
+                            "boolean",
+                            "shortText"
+                        ]
+                    },
+                    "suggestedRefreshIntervalSec": 300,
+                    "supportsMultiple": false
                 }
             ]
         },
@@ -154,5 +194,5 @@
             "watchface": false
         }
     },
-    "version": "1.3.1"
+    "version": "1.4.0"
 }
