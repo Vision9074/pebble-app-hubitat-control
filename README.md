@@ -28,13 +28,19 @@ are the only things involved.
 
 ## Features
 
-- **Every device on one list**, with its current state — `On - 75%`, `Locked`,
+- **Your devices as tiles.** Up to 16 on the home screen, four to a page, each with
+  its icon and current state. One press switches a light.
+- **Touch or buttons.** On Pebble Time 2 and Pebble Round 2, tap a tile to toggle it,
+  hold it for its controls and swipe between pages. Every watch can do all of it with
+  the buttons.
+- **Two themes**, Hubitat and Generic, and you can change every tile colour in either.
+- **Every other device on one list**, with its current state — `On - 75%`, `Locked`,
   `Closed`, `72°`.
-- **One-button control.** Select toggles; up and down drive dimmers, volume and
-  shade position.
+- **A glance from the launcher.** The line under the app's name shows how things
+  stood when you closed it, such as `3 on, 1 open at 8:41`.
 - **Local or Cloud**, switchable from the watch itself — no digging through phone
   settings when you leave the house.
-- **Fast.** The device list is cached, so the menu is on screen before the
+- **Fast.** Your tiles are kept on the watch, so they are on screen before the
   network is touched. Live states load in behind it.
 - **Careful with your credentials.** The watch never holds your access token, and
   the app refuses to send it to a network that has not proven it is your own.
@@ -109,6 +115,12 @@ Cloud* above, pick a starting **Control Mode**, and save. If you have no cloud
 access, leave the Cloud URL blank and turn that setting off — the app will run
 Local-only and say so.
 
+### 3. Choose your tiles
+
+Open Hubitat Control on the watch once, so that it can read your devices. Then open
+its settings again and pick a device for each tile under **Tiles**. Leave tiles
+empty if you like; a page with nothing on it is not shown.
+
 > **Your access token is a password for every device you selected.** Anyone who
 > has it can unlock what it can unlock. Treat the settings page like a password
 > field, and see [Security](#security) for what the app does to protect it.
@@ -117,11 +129,33 @@ Local-only and say so.
 
 ## Using it
 
-### Main menu
+### Tiles
+
+| Buttons | Touch | What it does |
+| --- | --- | --- |
+| **Up / Down** | — | Move the highlight, and on to the next page |
+| **Select** | Tap | Switch the device on or off |
+| **Hold Select** | Hold | Open the device's own screen |
+| **Hold Up / Down** | Swipe | Turn the page |
+| **Back** | — | Leave the app |
+
+On a touch watch the highlight stays hidden until you use a button, and the first
+press only brings it into view.
+
+A **lock or garage door** opens its own screen instead of acting, so unlocking is
+always something you chose to do. See [Locks and doors](#locks-and-doors). A sensor
+is read again, and a momentary button is pushed.
+
+If the hub cannot be reached, the reason is shown on the tiles page.
+
+### Menu
+
+The last page, after your tiles. Hold **Up** on the first page to jump straight to it.
+It always opens on **All Devices**, whichever way you came.
 
 | Row | What it does |
 | --- | --- |
-| **Devices** | Opens the device list. The subtitle shows how many were found. |
+| **All Devices** | Opens the full device list. The line below shows how many were found. |
 | **Refresh Devices** | Re-reads the hub from scratch. Use after adding a device in Hubitat, or to retry after an error. |
 | **Connection** | Switches **Local** ⇄ **Cloud**. Reads `Local only` when no cloud route is configured. |
 | **Status** | What the link last did, or why it failed. Select re-reads all states. |
@@ -132,12 +166,8 @@ Local-only and say so.
 | --- | --- |
 | **Up / Down** | Move through the list |
 | **Select** | Open the device |
-| **Hold Select** | Toggle a switch, plug or light **without opening it** |
-| **Back** | Leave the app |
-
-Hold-to-toggle deliberately does **not** act on locks, garage doors or door
-controls — holding select on one of those opens its screen instead, so unlocking
-is always something you chose to do. See [Locks and doors](#locks-and-doors).
+| **Hold Select** | Toggle it **without opening it**, by the same rules as a tile |
+| **Back** | Return to the menu |
 
 ### Device screen
 
@@ -152,16 +182,22 @@ dragging a dimmer from 10% to 80% is **one** command to your hub, not fourteen.
 
 Momentary buttons fire on a single **Select**, with a short buzz to confirm.
 
+Touch watches also have on-screen buttons for all of this. Hold **−** or **+** to
+keep going, and swipe right to go back.
+
 ### It closes itself
 
-After **a minute with no button pressed**, the app closes and hands the screen
-back to your watchface. Any press starts the minute again — moving through the
-list, opening a device, or coming back from one.
+After **a minute with no button or touch**, the app closes and hands the screen
+back to your watchface. Any press starts the minute again — moving between tiles, opening a device, or coming back from one.
 
 This is deliberate. A control app is something you use for a few seconds and walk
 away from, and one left open on your wrist keeps the watch awake for no reason.
 Readings arriving from your hub do not count as activity: the app closes because
 *you* stopped using it, not because the hub went quiet.
+
+The exception is the settings page. The Pebble app can only refresh or save while the
+watch app is running, so it stays open for up to ten minutes while you are in the
+settings, and goes back to a minute when you save. **Back** still closes it.
 
 ---
 
@@ -173,8 +209,17 @@ room is. It needs Pebble phone app 2.0 or later, and there is nothing extra to
 install.
 
 To try it, install Pebble's **Dashboard (Plugin Demo)** app and open its settings.
-For a tile, choose **home**, then **Hubitat Control: device** or **Hubitat Control:
-sensor**, then the device and the reading you want.
+For a tile, choose **home**, then one of Hubitat Control's readings:
+
+| Reading | Shows |
+| --- | --- |
+| **device** | One light, switch, lock, door or shade |
+| **sensor** | One sensor's reading, such as temperature or battery |
+| **home_lights** | All your lights together, such as `3 on` |
+| **room_lights** | The lights in one room, using the rooms set up in Hubitat |
+
+Plain switches count as lights only if Hubitat or the device's name says so (light,
+lamp or bulb), so a fan or a coffee maker is left out.
 
 - **It is read-only.** The plugin has no commands, so nothing using it can switch,
   open or unlock anything.
@@ -204,6 +249,28 @@ All of these live on the app's settings page in the Pebble phone app.
 | **Cloud URL** | — | The cloud example URL, starting `https://cloud.aws.hubitat.com` or `https://cloud.hubitat.com` |
 | **Control Mode** | Local | Which route to start on |
 
+### Tiles
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Refresh Devices** | — | Reads the hub again and updates the choices below, without leaving the page. Anything you have already chosen is kept. |
+| **Page 1–4** | Empty | The device for each of the 16 tiles |
+
+**To add a new device:** select it in the Maker API app on your hub, choose
+**Refresh Devices** here, pick a tile for it, and save. If you have just changed the
+hub settings on the page, save those first.
+
+### Theme and colors
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Theme** | Hubitat | **Hubitat** is light, with each icon in a circle. **Generic** has filled tiles on black. |
+| **Tile colors** | — | One for each state, plus the gaps, the highlight and the page dots. Each theme keeps its own. |
+| **Automatic Text Color** | On | Black or white, whichever reads best. Turn off to choose each one; the page warns you when a choice is hard to read. |
+| **Reset** | — | Puts the theme's own colours back |
+
+Black-and-white watches have the two themes but no colour choices.
+
 ### Device list
 
 | Setting | Default | What it does |
@@ -224,7 +291,7 @@ All of these live on the app's settings page in the Pebble phone app.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Allow Locks And Doors In Shortcut** | Off | Lets hold-to-toggle unlock doors and open garages. Read the warning first. |
+| **Allow Locks And Doors In One Press** | Off | Lets a tile, or hold-to-toggle in the list, unlock doors and open garages. Read the warning first. |
 
 ---
 
@@ -253,14 +320,14 @@ The hub is asked for its device *list* once, and that list is then reused:
 
 - **First launch** reads every device, works out what each one is, sends the list
   to the watch and caches it.
-- **Later launches** send the cached list straight to the watch, so the menu is up
+- **Later launches** send the cached list straight to the watch, so your tiles are up
   before the network is touched — then read live states and fill them in.
 - **The cache is dropped** when you choose Refresh Devices, save the settings, or
   change hub or token.
 - **The app never shows cached states.** They are read fresh every launch.
 
 A device added in Hubitat after the list was cached will not appear until you
-choose **Refresh Devices**. That is the design, not a bug.
+choose **Refresh Devices**, on the watch or in the settings. That is the design, not a bug.
 
 ---
 
@@ -308,15 +375,14 @@ to your house.
 
 ### Locks and doors
 
-Hold-to-toggle on the device list does not act on locks, garage doors or door
-controls. A long press is easy to make by accident, and unlocking a front door is
-the one action here with a physical consequence — so holding select on one opens
-its screen instead. The press still does something useful, and nothing
-irreversible.
+Tiles, and hold-to-toggle in the device list, do not act on locks, garage doors or
+door controls. A stray touch is easy to make, and unlocking a front door is the one
+action here with a physical consequence — so pressing one opens its screen instead.
+The press still does something useful, and nothing irreversible.
 
-**Allow Locks And Doors In Shortcut** turns that off if you want it. Be clear
-about what you are choosing: one long press on a list row can then unlock your
-door or open your garage, with nothing to confirm it.
+**Allow Locks And Doors In One Press** turns that off if you want it. Be clear
+about what you are choosing: one tap on a tile can then unlock your door or open
+your garage, with nothing to confirm it.
 
 ### Actions do not fire late
 
@@ -358,17 +424,19 @@ none:
   ones you trust. You can withdraw it in the Pebble app.
 
 The watch itself never holds your token, never makes a network request, and
-remembers only which mode you last chose.
+remembers only which mode you last chose, your tile choices by device number, and
+your colours. The launcher line gives only how many things were on or open, and
+clears after an hour.
 
 ---
 
 ## Battery
 
 The app is entirely event-driven. **It never polls, and does not run in the
-background on either device** — no sensor subscriptions, no periodic refresh, no
-checking in with the hub — and the phone-side code shuts down with the watch app,
-so a closed app costs nothing at all. Sitting on an open menu, the only thing
-scheduled is the timer that closes the app.
+background on either device** — touch is read only while the app is open, there is no
+periodic refresh and no checking in with the hub — and the phone-side code shuts down
+with the watch app, so a closed app costs nothing at all. Sitting on open tiles, the
+only thing scheduled is the timer that closes the app.
 
 | Action | Cost |
 | --- | --- |
@@ -430,11 +498,22 @@ token. `PLUGIN_UNAVAILABLE` means the hub could not be reached, or you have no C
 URL and have not opened Hubitat Control at home in the last five minutes.
 
 **The app closed on its own.** That is the inactivity timeout, not a crash — a
-minute with no button pressed and it returns you to your watchface. See
+minute with no button or touch and it returns you to your watchface. See
 [It closes itself](#it-closes-itself).
 
-**A device is missing.** The list is cached on purpose. Choose **Refresh
-Devices** after adding anything in Hubitat.
+**A device is missing**, from the watch or from the tile choices. The list is cached
+on purpose. Choose **Refresh Devices**, on the watch or in the settings, after adding
+anything in Hubitat. The device must also be selected in the Maker API app on your hub.
+
+**The settings page says the app has closed on the watch.** The Pebble app can only
+save settings while Hubitat Control is open on the watch. Open it there again, and the
+message goes away.
+
+**The watch says "Choose your tiles".** No tiles are set yet. See
+[Choose your tiles](#3-choose-your-tiles). Select still opens the full device list.
+
+**A tile says "Not on the hub".** That device has been removed from Maker API, or
+deleted. Add it back there, or choose another in the settings.
 
 **A device shows the wrong state.** Choose **Status → Select** to re-read
 everything, or open the device to re-read just that one.
@@ -454,14 +533,19 @@ src/c/
   main.c              app lifecycle, routes updates to the open windows
   comm.c/.h           AppMessage transport, request queue, link state
   devices.c/.h        the device table and the wire-format parser
-  main_menu.c/.h      devices / refresh / connection / status
+  tiles.c/.h          the home screen: tile pages, and the menu as the last one
+  look.c/.h           the two themes and their colours
+  icons.c/.h          tile icons, drawn as lines so they fit any size
+  touch.c/.h          passes the touch sensor from one screen to the next
   device_list.c/.h    the scrolling device list
   device_window.c/.h  one device's control screen
   idle.c/.h           the inactivity timeout that closes the app
-  theme.h             colours, with monochrome fallbacks
+  theme.h             screen sizes
 src/pkjs/
   index.js            Maker API client, device classification, cache, safeguards
   config.js           settings page
+  settings-page.js    fills in the tile choices and handles the colours on it
+  look.js             default colours, and the form they are sent to the watch in
 plugin.js             read-only readings for other watchfaces and apps
 ```
 
